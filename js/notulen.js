@@ -191,7 +191,7 @@ notulenSubmitBtn.addEventListener("click", () => {
 
   if (editingNotulenId) {
     const original = notulen[editingNotulenId];
-    const allowed = original && (isFullAdmin() || original.createdByUid === currentUid);
+    const allowed = original && canEditRecord(original);
     if (!allowed) {
       showToast("Tidak punya izin mengedit notulen ini");
       return;
@@ -340,7 +340,8 @@ function renderNotulen() {
   }
 
   notulenListEl.innerHTML = all.map(n => {
-    const canManage = isFullAdmin() || n.createdByUid === currentUid;
+    const canEdit = canEditRecord(n);
+    const canDelete = isFullAdmin() || n.createdByUid === currentUid;
     return `
       <div class="letter-row">
         <div class="letter-icon">${iconKeterangan}</div>
@@ -350,8 +351,8 @@ function renderNotulen() {
           <div class="letter-nomor">${getNotulenJenis(n) === "bipartit" ? escapeHTML(n.nomorNotulen || "-") : "Catatan Luar / Umum"}</div>
         </div>
         <div class="tx-actions">
-          ${canManage ? `<button class="tx-edit" data-id="${n.id}" aria-label="Edit">${iconEdit}</button>
-            <button class="tx-del" data-id="${n.id}" aria-label="Hapus">${iconTrash}</button>` : ""}
+          ${canEdit ? `<button class="tx-edit" data-id="${n.id}" aria-label="Edit">${iconEdit}</button>` : ""}
+          ${canDelete ? `<button class="tx-del" data-id="${n.id}" aria-label="Hapus">${iconTrash}</button>` : ""}
           <button class="letter-download notulen-preview" data-id="${n.id}" aria-label="Preview PDF">👁️</button>
           <button class="letter-download" data-id="${n.id}" aria-label="Unduh PDF">${iconDownload}</button>
         </div>

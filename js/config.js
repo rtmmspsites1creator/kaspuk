@@ -60,6 +60,14 @@ function isFinanceRestricted() {
   return NO_FINANCE_ROLES.indexOf(currentRole) !== -1;
 }
 
+function isSecretaryRole() {
+  return currentRole === "sekretaris" || isFinanceRestricted();
+}
+
+function canEditRecord(record) {
+  return isFullAdmin() || isSecretaryRole() || !!(record && record.createdByUid === currentUid);
+}
+
 function canCreateLetter() {
   return currentRole === "sekretaris" || isFinanceRestricted() || isFullAdmin();
 }

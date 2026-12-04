@@ -80,7 +80,7 @@ function clearLetterForm() {
 suratSubmitBtn.addEventListener("click", () => {
   if (editingLetterId) {
     const original = letters[editingLetterId];
-    const allowed = original && (isFullAdmin() || original.createdByUid === currentUid);
+    const allowed = original && canEditRecord(original);
     if (!allowed) {
       showToast("Tidak punya izin mengedit surat ini");
       return;
