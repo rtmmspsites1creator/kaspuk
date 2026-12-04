@@ -367,6 +367,13 @@ function drawLetterClosing(doc, pageWidth, marginX, y, tanggalSurat, signers) {
   doc.setDrawColor(40, 40, 40);
   doc.setLineWidth(.3);
   centers.forEach(c => doc.line(c - half, lineY, c + half, lineY));
+  signers.forEach((s, i) => {
+    if (!s.sig) return;
+    const sw = Math.min(40, colWidth - 8);
+    try {
+      doc.addImage(s.sig, "PNG", centers[i] - sw / 2, lineY - sw / 2 - 1, sw, sw / 2);
+    } catch (e) {}
+  });
   const nameY = lineY + 6;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9.5);
