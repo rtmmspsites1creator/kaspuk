@@ -237,10 +237,11 @@ notulenSubmitBtn.addEventListener("click", () => {
     return newRef.set(record).then(() => newRef.key);
   }).then(newId => {
     logActivity("notulen", "buat", `Buat ${jenis === "bipartit" ? "notulen bipartit" : "catatan luar"} "${data.judul}" (${data.tanggalRapat})`);
-    return persistNotulenFoto(newId);
-  }).then(fotoOk => {
+    return persistNotulenFoto(newId).then(fotoOk => ({ fotoOk: fotoOk, newId: newId }));
+  }).then(res => {
     clearNotulenForm();
-    showToast(fotoOk ? "Notulen tersimpan" : "Notulen tersimpan, tetapi foto gagal disimpan (cek Rules Firebase)");
+    showToast(res.fotoOk ? "Notulen tersimpan" : "Notulen tersimpan, tetapi foto gagal disimpan (cek Rules Firebase)");
+    return runNotulenSigning(res.newId, data, true);
   }).catch(err => {
     const code = err && err.code ? err.code : "";
     if (code === "PERMISSION_DENIED") {
@@ -317,6 +318,7 @@ function deleteNotulen(id) {
   }
   fdb.ref("notulen/" + id).remove().then(() => {
     fdb.ref("notulenFoto/" + id).remove().catch(() => {});
+    fdb.ref("notulenTtd/" + id).remove().catch(() => {});
     logActivity("notulen", "hapus", `Hapus notulen "${n.data.judul}" (${n.data.tanggalRapat})`);
     showToast("Notulen dihapus");
   }).catch(() => showToast("Gagal menghapus, tidak punya izin"));
@@ -348,9 +350,11 @@ function renderNotulen() {
         <div class="letter-body">
           <div class="letter-title">${escapeHTML(n.data.judul)}</div>
           <div class="letter-sub">${escapeHTML(formatDateShort(n.data.tanggalRapat))} · oleh ${escapeHTML(n.createdByName || "-")}</div>
+          <div class="letter-sub">TTD: ${notulenTtdBadge(n)}</div>
           <div class="letter-nomor">${getNotulenJenis(n) === "bipartit" ? escapeHTML(n.nomorNotulen || "-") : "Catatan Luar / Umum"}</div>
         </div>
         <div class="tx-actions">
+          ${canEdit ? `<button class="letter-download notulen-sign" data-id="${n.id}" aria-label="Tanda tangan">✍️</button>` : ""}
           ${canEdit ? `<button class="tx-edit" data-id="${n.id}" aria-label="Edit">${iconEdit}</button>` : ""}
           ${canDelete ? `<button class="tx-del" data-id="${n.id}" aria-label="Hapus">${iconTrash}</button>` : ""}
           <button class="letter-download notulen-preview" data-id="${n.id}" aria-label="Preview PDF">👁️</button>
@@ -367,15 +371,207 @@ function renderNotulen() {
   notulenListEl.querySelectorAll(".tx-del").forEach(btn => {
     btn.addEventListener("click", () => deleteNotulen(btn.dataset.id));
   });
+  notulenListEl.querySelectorAll(".notulen-sign").forEach(btn => {
+    btn.addEventListener("click", () => signNotulen(btn.dataset.id));
+  });
   notulenListEl.querySelectorAll(".notulen-share").forEach(btn => {
     btn.addEventListener("click", () => shareNotulenPDF(btn.dataset.id));
   });
   notulenListEl.querySelectorAll(".notulen-preview").forEach(btn => {
     btn.addEventListener("click", () => previewNotulenPDF(btn.dataset.id));
   });
-  notulenListEl.querySelectorAll(".letter-download:not(.notulen-preview):not(.notulen-share)").forEach(btn => {
+  notulenListEl.querySelectorAll(".letter-download:not(.notulen-preview):not(.notulen-share):not(.notulen-sign)").forEach(btn => {
     btn.addEventListener("click", () => downloadNotulenPDF(btn.dataset.id));
   });
+}
+
+const NOTULEN_TTD_SLOTS = [
+  { slot: "notulis", label: "Notulis", field: "notulis" },
+  { slot: "pemimpin", label: "Pemimpin Rapat", field: "pemimpinRapat" }
+];
+
+function ensureSignatureStyles() {
+  if (document.getElementById("sigPadStyles")) return;
+  const style = document.createElement("style");
+  style.id = "sigPadStyles";
+  style.textContent = `
+    .sig-overlay{position:fixed;inset:0;background:rgba(22,32,43,.62);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
+    .sig-card{background:var(--surface);border-radius:var(--radius);width:100%;max-width:440px;padding:18px;box-shadow:0 12px 40px rgba(0,0,0,.25)}
+    .sig-step{font-size:12px;color:var(--text-muted);margin-bottom:2px}
+    .sig-title{font-family:var(--font-display);font-size:18px;font-weight:700;margin:0}
+    .sig-name{font-size:14px;color:var(--text-muted);margin:2px 0 12px}
+    .sig-canvas-wrap{position:relative;border:1.5px dashed var(--border);border-radius:12px;background:#fff;overflow:hidden}
+    .sig-canvas{display:block;width:100%;aspect-ratio:2/1;touch-action:none;cursor:crosshair}
+    .sig-hint{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;color:#aab3c0;pointer-events:none}
+    .sig-actions{display:flex;gap:8px;margin-top:14px}
+    .sig-actions button{flex:1;padding:12px 8px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:600 14px var(--font-body);cursor:pointer}
+    .sig-actions button.primary{background:var(--mint);border-color:var(--mint);color:#fff}
+    .sig-status{font-size:12px;margin-top:4px;color:var(--text-muted)}
+    .sig-status .ok{color:var(--green);font-weight:600}
+  `;
+  document.head.appendChild(style);
+}
+
+function openSignaturePad(opts) {
+  ensureSignatureStyles();
+  return new Promise(resolve => {
+    const overlay = document.createElement("div");
+    overlay.className = "sig-overlay";
+    overlay.innerHTML = `
+      <div class="sig-card" role="dialog" aria-modal="true">
+        <div class="sig-step">${escapeHTML(opts.step)}</div>
+        <h3 class="sig-title">Tanda tangan ${escapeHTML(opts.label)}</h3>
+        <div class="sig-name">${escapeHTML(opts.name || "-")}</div>
+        <div class="sig-canvas-wrap">
+          <canvas class="sig-canvas" width="640" height="320"></canvas>
+          <div class="sig-hint">Goreskan tanda tangan di area ini</div>
+        </div>
+        <div class="sig-actions">
+          <button type="button" data-act="clear">Hapus</button>
+          <button type="button" data-act="skip">Lewati</button>
+          <button type="button" data-act="save" class="primary">Simpan</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(overlay);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const canvas = overlay.querySelector(".sig-canvas");
+    const hint = overlay.querySelector(".sig-hint");
+    const ctx = canvas.getContext("2d");
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#0B1220";
+
+    let drawing = false;
+    let inked = false;
+    let last = null;
+    let mid = null;
+
+    function point(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) * (canvas.width / rect.width),
+        y: (e.clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    canvas.addEventListener("pointerdown", e => {
+      e.preventDefault();
+      canvas.setPointerCapture(e.pointerId);
+      drawing = true;
+      last = point(e);
+      mid = last;
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, ctx.lineWidth / 2, 0, Math.PI * 2);
+      ctx.fillStyle = "#0B1220";
+      ctx.fill();
+      inked = true;
+      hint.style.display = "none";
+    });
+
+    canvas.addEventListener("pointermove", e => {
+      if (!drawing) return;
+      e.preventDefault();
+      const p = point(e);
+      const m = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
+      ctx.beginPath();
+      ctx.moveTo(mid.x, mid.y);
+      ctx.quadraticCurveTo(last.x, last.y, m.x, m.y);
+      ctx.stroke();
+      last = p;
+      mid = m;
+    });
+
+    function endStroke() {
+      drawing = false;
+    }
+    canvas.addEventListener("pointerup", endStroke);
+    canvas.addEventListener("pointercancel", endStroke);
+
+    function close(result) {
+      document.body.style.overflow = prevOverflow;
+      overlay.remove();
+      resolve(result);
+    }
+
+    overlay.addEventListener("click", e => {
+      const act = e.target && e.target.dataset ? e.target.dataset.act : null;
+      if (act === "clear") {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        inked = false;
+        hint.style.display = "";
+      } else if (act === "skip") {
+        close(null);
+      } else if (act === "save") {
+        if (!inked) {
+          showToast("Tanda tangan masih kosong");
+          return;
+        }
+        close(canvas.toDataURL("image/png"));
+      }
+    });
+  });
+}
+
+function fetchNotulenTtd(id) {
+  return fdb.ref("notulenTtd/" + id).once("value").then(snap => snap.val() || {});
+}
+
+function saveNotulenSignature(id, slot, dataUrl) {
+  const updates = {};
+  updates["notulenTtd/" + id + "/" + slot] = dataUrl;
+  updates["notulen/" + id + "/ttd/" + slot] = {
+    at: firebase.database.ServerValue.TIMESTAMP,
+    byUid: currentUid,
+    byName: ROLE_NAMES[currentRole] || ""
+  };
+  return fdb.ref().update(updates);
+}
+
+async function runNotulenSigning(id, people, force) {
+  const existing = (notulen[id] && notulen[id].ttd) || {};
+  const queue = NOTULEN_TTD_SLOTS.filter(s => force || !existing[s.slot]);
+  for (let i = 0; i < queue.length; i++) {
+    const s = queue[i];
+    const img = await openSignaturePad({
+      step: "Langkah " + (i + 1) + " dari " + queue.length,
+      label: s.label,
+      name: people[s.field]
+    });
+    if (!img) continue;
+    try {
+      await saveNotulenSignature(id, s.slot, img);
+      showToast("Tanda tangan " + s.label + " tersimpan");
+    } catch (err) {
+      const code = err && err.code ? err.code : "";
+      showToast(code === "PERMISSION_DENIED" ? "Ditolak sistem: Rules Firebase belum diperbarui" : "Gagal menyimpan tanda tangan");
+      return;
+    }
+  }
+}
+
+function signNotulen(id) {
+  const n = notulen[id];
+  if (!n) {
+    showToast("Notulen tidak ditemukan");
+    return;
+  }
+  if (!canEditRecord(n)) {
+    showToast("Tidak punya izin menandatangani notulen ini");
+    return;
+  }
+  const ttd = n.ttd || {};
+  const complete = NOTULEN_TTD_SLOTS.every(s => ttd[s.slot]);
+  if (complete && !confirm("Semua tanda tangan sudah ada. Ulangi tanda tangan?")) return;
+  runNotulenSigning(id, n.data, complete);
+}
+
+function notulenTtdBadge(n) {
+  const ttd = n.ttd || {};
+  return NOTULEN_TTD_SLOTS.map(s => `${s.label} ${ttd[s.slot] ? "✓" : "✗"}`).join(" · ");
 }
 
 function drawNotulenDokumentasi(doc, pageWidth, marginX, n, fotos) {
@@ -443,7 +639,7 @@ function drawNotulenPageNumbers(doc, pageWidth, marginX, n) {
   doc.setTextColor(0);
 }
 
-function buildNotulenPDF(n, fotos) {
+function buildNotulenPDF(n, fotos, ttd) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -562,8 +758,8 @@ function buildNotulenPDF(n, fotos) {
 
   y += 8;
   drawLetterClosing(doc, pageWidth, marginX, y, n.data.tanggalRapat, [
-    { role: "Notulis", name: n.data.notulis },
-    { role: "Pemimpin Rapat", name: n.data.pemimpinRapat }
+    { role: "Notulis", name: n.data.notulis, sig: ttd && ttd.notulis },
+    { role: "Pemimpin Rapat", name: n.data.pemimpinRapat, sig: ttd && ttd.pemimpin }
   ]);
 
   if (fotos && fotos.length) drawNotulenDokumentasi(doc, pageWidth, marginX, n, fotos);
@@ -574,7 +770,11 @@ function buildNotulenPDF(n, fotos) {
 }
 
 function loadNotulenFotoForPDF(id) {
-  return fetchNotulenFoto(id).then(list => ({ fotos: list, ok: true })).catch(() => ({ fotos: [], ok: false }));
+  const ttdPromise = fetchNotulenTtd(id).catch(() => ({}));
+  return fetchNotulenFoto(id)
+    .then(list => ({ fotos: list, ok: true }))
+    .catch(() => ({ fotos: [], ok: false }))
+    .then(res => ttdPromise.then(ttd => Object.assign(res, { ttd: ttd })));
 }
 
 function previewNotulenPDF(id) {
@@ -586,7 +786,7 @@ function previewNotulenPDF(id) {
   const win = window.open("", "_blank");
   loadNotulenFotoForPDF(id).then(res => {
     if (!res.ok) showToast("Foto dokumentasi gagal dimuat, PDF dibuat tanpa foto");
-    const url = buildNotulenPDF(n, res.fotos).output("bloburl");
+    const url = buildNotulenPDF(n, res.fotos, res.ttd).output("bloburl");
     if (win) win.location.href = url;
     else window.open(url, "_blank");
   });
@@ -600,7 +800,7 @@ function downloadNotulenPDF(id) {
   }
   loadNotulenFotoForPDF(id).then(res => {
     if (!res.ok) showToast("Foto dokumentasi gagal dimuat, PDF dibuat tanpa foto");
-    const doc = buildNotulenPDF(n, res.fotos);
+    const doc = buildNotulenPDF(n, res.fotos, res.ttd);
     doc.save(notulenFileName(n));
     showToast("Notulen PDF sedang diunduh");
   });
@@ -620,7 +820,7 @@ function shareNotulenPDF(id) {
   showToast("Menyiapkan PDF...");
   loadNotulenFotoForPDF(id).then(res => {
     if (!res.ok) showToast("Foto dokumentasi gagal dimuat, PDF dibuat tanpa foto");
-    const doc = buildNotulenPDF(n, res.fotos);
+    const doc = buildNotulenPDF(n, res.fotos, res.ttd);
     const title = getNotulenJenis(n) === "umum" ? "Catatan Rapat: " + n.data.judul : "Notulen Rapat: " + n.data.judul;
     sharePDFDoc(doc, notulenFileName(n), title);
   });
