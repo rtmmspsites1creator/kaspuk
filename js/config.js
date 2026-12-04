@@ -21,9 +21,9 @@ const ROLE_MAP = {
   bpZpoX6BJ1OQ7LUW01E5x2zgNL02: "sekretaris",
   RTmaqSfX2we4kq6xOog1qIZusO52: "bendahara",
   Nml7CdkAjwSxs3RV170ink1gJvc2: "superadmin",
-  "UID_SEKRETARIS_2_DARI_FIREBASE": "sekretaris2",
-  "UID_SEKRETARIS_3_DARI_FIREBASE": "sekretaris3",
-  "UID_SEKRETARIS_4_DARI_FIREBASE": "sekretaris4"
+  "V5x2rmsuPGczLTOn43xLGTD0Gyf2": "sekretaris2",
+  "XeHEBfNiOWcJFRGK71YpDjkI3Hh1": "sekretaris3",
+  "NhQpannuQ7RNuMdoBc6gMCUr5i23": "sekretaris4"
 };
 
 const NO_FINANCE_ROLES = [ "sekretaris2", "sekretaris3", "sekretaris4" ];
