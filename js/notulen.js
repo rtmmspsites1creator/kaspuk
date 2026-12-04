@@ -2,6 +2,41 @@
 
 const NOTULEN_CODE = "NOT";
 
+let notulenJenis = "bipartit";
+let notulenFilter = "semua";
+
+const notJenisTabs = document.getElementById("notJenisTabs");
+const notFilterTabs = document.getElementById("notFilterTabs");
+
+function getNotulenJenis(n) {
+  if (n && n.jenis) return n.jenis;
+  return n && n.nomorNotulen ? "bipartit" : "umum";
+}
+
+function applyNotulenJenis(jenis, locked) {
+  notulenJenis = jenis;
+  notJenisTabs.querySelectorAll(".letter-type-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.jenis === jenis);
+    btn.disabled = !!locked;
+    btn.style.opacity = locked && btn.dataset.jenis !== jenis ? "0.45" : "";
+  });
+}
+
+notJenisTabs.querySelectorAll(".letter-type-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    if (editingNotulenId) return;
+    applyNotulenJenis(btn.dataset.jenis, false);
+  });
+});
+
+notFilterTabs.querySelectorAll(".letter-type-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    notulenFilter = btn.dataset.filter;
+    notFilterTabs.querySelectorAll(".letter-type-btn").forEach(b => b.classList.toggle("active", b === btn));
+    renderNotulen();
+  });
+});
+
 document.getElementById("notTanggal").value = todayISO();
 
 const NOTULEN_MAX_FOTO = 4;
@@ -180,21 +215,28 @@ notulenSubmitBtn.addEventListener("click", () => {
 
   notulenSubmitBtn.disabled = true;
   const year = new Date().getFullYear();
-  fdb.ref("notulenCounters/" + year).transaction(curr => (curr || 0) + 1).then(result => {
-    const urut = result.snapshot.val();
-    const bulanRoman = ROMAN_MONTHS[new Date().getMonth()];
-    const nomor = urut + "/" + NOTULEN_CODE + "/PUK SP RTMM-SPSI/TES 1/" + bulanRoman + "/" + year;
+  const jenis = notulenJenis;
+  const nomorPromise = jenis === "bipartit"
+    ? fdb.ref("notulenCounters/" + year).transaction(curr => (curr || 0) + 1).then(result => {
+        const urut = result.snapshot.val();
+        const bulanRoman = ROMAN_MONTHS[new Date().getMonth()];
+        return urut + "/" + NOTULEN_CODE + "/PUK SP RTMM-SPSI/TES 1/" + bulanRoman + "/" + year;
+      })
+    : Promise.resolve("");
+  nomorPromise.then(nomor => {
     const newRef = fdb.ref("notulen").push();
-    return newRef.set({
-      nomorNotulen: nomor,
+    const record = {
+      jenis: jenis,
       data: data,
       createdByUid: currentUid,
       createdByName: ROLE_NAMES[currentRole],
       createdByRole: currentRole,
       createdAt: firebase.database.ServerValue.TIMESTAMP
-    }).then(() => newRef.key);
+    };
+    if (nomor) record.nomorNotulen = nomor;
+    return newRef.set(record).then(() => newRef.key);
   }).then(newId => {
-    logActivity("notulen", "buat", `Buat notulen "${data.judul}" (${data.tanggalRapat})`);
+    logActivity("notulen", "buat", `Buat ${jenis === "bipartit" ? "notulen bipartit" : "catatan luar"} "${data.judul}" (${data.tanggalRapat})`);
     return persistNotulenFoto(newId);
   }).then(fotoOk => {
     clearNotulenForm();
@@ -234,6 +276,7 @@ function startEditNotulen(id) {
   document.getElementById("notCatatan").value = n.data.catatan || "";
 
   editingNotulenId = id;
+  applyNotulenJenis(getNotulenJenis(n), true);
   notulenEditBanner.style.display = "flex";
   notulenSubmitBtn.textContent = "Update Notulen";
   notulenFotoDraft = [];
@@ -259,6 +302,7 @@ function startEditNotulen(id) {
 function cancelEditNotulen() {
   editingNotulenId = null;
   clearNotulenForm();
+  applyNotulenJenis("bipartit", false);
   notulenEditBanner.style.display = "none";
   notulenSubmitBtn.textContent = "Simpan Notulen";
 }
@@ -286,11 +330,12 @@ function getNotulenList() {
 }
 
 function renderNotulen() {
-  const all = getNotulenList().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const everything = getNotulenList().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const all = notulenFilter === "semua" ? everything : everything.filter(n => getNotulenJenis(n) === notulenFilter);
   notulenCountEl.textContent = all.length + " notulen";
 
   if (!all.length) {
-    notulenListEl.innerHTML = `<div class="empty-state">Belum ada notulen rapat. Buat lewat form di atas.</div>`;
+    notulenListEl.innerHTML = `<div class="empty-state">${everything.length ? "Tidak ada notulen pada kategori ini." : "Belum ada notulen rapat. Buat lewat form di atas."}</div>`;
     return;
   }
 
@@ -302,7 +347,7 @@ function renderNotulen() {
         <div class="letter-body">
           <div class="letter-title">${escapeHTML(n.data.judul)}</div>
           <div class="letter-sub">${escapeHTML(formatDateShort(n.data.tanggalRapat))} · oleh ${escapeHTML(n.createdByName || "-")}</div>
-          <div class="letter-nomor">${escapeHTML(n.nomorNotulen || "-")}</div>
+          <div class="letter-nomor">${getNotulenJenis(n) === "bipartit" ? escapeHTML(n.nomorNotulen || "-") : "Catatan Luar / Umum"}</div>
         </div>
         <div class="tx-actions">
           ${canManage ? `<button class="tx-edit" data-id="${n.id}" aria-label="Edit">${iconEdit}</button>
@@ -468,10 +513,13 @@ function buildNotulenPDF(n, fotos) {
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10.5);
-  doc.text("Nomor : " + (n.nomorNotulen || "-"), marginX, y);
-  y += 10;
+  const isUmum = getNotulenJenis(n) === "umum";
+  if (!isUmum) {
+    doc.text("Nomor : " + (n.nomorNotulen || "-"), marginX, y);
+    y += 10;
+  }
 
-  centered("NOTULEN RAPAT", 14, true, true);
+  centered(isUmum ? "CATATAN RAPAT" : "NOTULEN RAPAT", 14, true, true);
   y += 3;
 
   labelValue("Judul Rapat", n.data.judul);
@@ -549,7 +597,7 @@ function downloadNotulenPDF(id) {
     if (!res.ok) showToast("Foto dokumentasi gagal dimuat, PDF dibuat tanpa foto");
     const doc = buildNotulenPDF(n, res.fotos);
     const fileLabel = n.nomorNotulen ? sanitizeFilename(n.nomorNotulen) : n.data.tanggalRapat;
-    doc.save(`Notulen-${fileLabel}.pdf`);
+    doc.save(`${getNotulenJenis(n) === "umum" ? "Catatan" : "Notulen"}-${fileLabel}.pdf`);
     showToast("Notulen PDF sedang diunduh");
   });
 }
