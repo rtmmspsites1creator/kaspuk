@@ -354,6 +354,7 @@ function renderNotulen() {
           ${canEdit ? `<button class="tx-edit" data-id="${n.id}" aria-label="Edit">${iconEdit}</button>` : ""}
           ${canDelete ? `<button class="tx-del" data-id="${n.id}" aria-label="Hapus">${iconTrash}</button>` : ""}
           <button class="letter-download notulen-preview" data-id="${n.id}" aria-label="Preview PDF">👁️</button>
+          <button class="letter-download notulen-share" data-id="${n.id}" aria-label="Bagikan PDF">${iconShare}</button>
           <button class="letter-download" data-id="${n.id}" aria-label="Unduh PDF">${iconDownload}</button>
         </div>
       </div>
@@ -366,10 +367,13 @@ function renderNotulen() {
   notulenListEl.querySelectorAll(".tx-del").forEach(btn => {
     btn.addEventListener("click", () => deleteNotulen(btn.dataset.id));
   });
+  notulenListEl.querySelectorAll(".notulen-share").forEach(btn => {
+    btn.addEventListener("click", () => shareNotulenPDF(btn.dataset.id));
+  });
   notulenListEl.querySelectorAll(".notulen-preview").forEach(btn => {
     btn.addEventListener("click", () => previewNotulenPDF(btn.dataset.id));
   });
-  notulenListEl.querySelectorAll(".letter-download:not(.notulen-preview)").forEach(btn => {
+  notulenListEl.querySelectorAll(".letter-download:not(.notulen-preview):not(.notulen-share)").forEach(btn => {
     btn.addEventListener("click", () => downloadNotulenPDF(btn.dataset.id));
   });
 }
@@ -597,8 +601,27 @@ function downloadNotulenPDF(id) {
   loadNotulenFotoForPDF(id).then(res => {
     if (!res.ok) showToast("Foto dokumentasi gagal dimuat, PDF dibuat tanpa foto");
     const doc = buildNotulenPDF(n, res.fotos);
-    const fileLabel = n.nomorNotulen ? sanitizeFilename(n.nomorNotulen) : n.data.tanggalRapat;
-    doc.save(`${getNotulenJenis(n) === "umum" ? "Catatan" : "Notulen"}-${fileLabel}.pdf`);
+    doc.save(notulenFileName(n));
     showToast("Notulen PDF sedang diunduh");
+  });
+}
+
+function notulenFileName(n) {
+  const fileLabel = n.nomorNotulen ? sanitizeFilename(n.nomorNotulen) : n.data.tanggalRapat;
+  return `${getNotulenJenis(n) === "umum" ? "Catatan" : "Notulen"}-${fileLabel}.pdf`;
+}
+
+function shareNotulenPDF(id) {
+  const n = notulen[id];
+  if (!n) {
+    showToast("Notulen tidak ditemukan");
+    return;
+  }
+  showToast("Menyiapkan PDF...");
+  loadNotulenFotoForPDF(id).then(res => {
+    if (!res.ok) showToast("Foto dokumentasi gagal dimuat, PDF dibuat tanpa foto");
+    const doc = buildNotulenPDF(n, res.fotos);
+    const title = getNotulenJenis(n) === "umum" ? "Catatan Rapat: " + n.data.judul : "Notulen Rapat: " + n.data.judul;
+    sharePDFDoc(doc, notulenFileName(n), title);
   });
 }
