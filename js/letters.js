@@ -553,8 +553,33 @@ function downloadLetterPDF(id) {
     return;
   }
   const doc = buildLetterPDF(l);
+  doc.save(letterFileName(l));
+  showToast("Surat PDF sedang diunduh");
+}
+
+function letterFileName(l) {
   const fileType = l.type === "mandat" ? "Tugas" : l.type === "undangan" ? "Undangan" : "Keterangan";
   const fileLabel = l.nomorSurat ? sanitizeFilename(l.nomorSurat) : l.tanggalSurat;
-  doc.save(`Surat-${fileType}-${fileLabel}.pdf`);
-  showToast("Surat PDF sedang diunduh");
+  return `Surat-${fileType}-${fileLabel}.pdf`;
+}
+
+function sharePDFDoc(doc, fileName, title) {
+  const file = new File([doc.output("blob")], fileName, { type: "application/pdf" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    return navigator.share({ files: [file], title: title, text: title }).catch(err => {
+      if (!err || err.name !== "AbortError") showToast("Gagal membagikan file");
+    });
+  }
+  doc.save(fileName);
+  window.open("https://wa.me/?text=" + encodeURIComponent(title + "\n(PDF terlampir)"), "_blank");
+  showToast("PDF diunduh, lampirkan di WhatsApp");
+}
+
+function shareLetterPDF(id) {
+  const l = letters[id];
+  if (!l) {
+    showToast("Surat tidak ditemukan");
+    return;
+  }
+  sharePDFDoc(buildLetterPDF(l), letterFileName(l), LETTER_LABELS[l.type]);
 }
