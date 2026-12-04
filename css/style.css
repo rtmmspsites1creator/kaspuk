@@ -315,6 +315,11 @@
   .tx-reject{ background:var(--rose-dim); color:var(--rose); }
   .tx-edit{ background:var(--mint-dim); color:var(--mint); }
   .tx-approve svg, .tx-reject svg, .tx-edit svg{ width:17px; height:17px; }
+  .letter-row .tx-actions{ gap:6px; justify-content:stretch; }
+  .letter-row .tx-actions > button{
+    flex:1 1 0; min-width:0; width:auto; height:46px; font-size:18px;
+  }
+  .letter-row .tx-actions > button svg{ width:19px; height:19px; }
 
   .edit-banner{
     display:flex; align-items:center; justify-content:space-between;
