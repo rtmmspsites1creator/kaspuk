@@ -39,6 +39,7 @@ if ("serviceWorker" in navigator) {
 }
 
 function switchTab(tab) {
+  if (typeof isFinanceRestricted === "function" && isFinanceRestricted() && (tab === "keuangan" || tab === "pengaturan")) tab = "surat";
   tabKeuangan.classList.toggle("active", tab === "keuangan");
   tabSurat.classList.toggle("active", tab === "surat");
   tabNotulen.classList.toggle("active", tab === "notulen");

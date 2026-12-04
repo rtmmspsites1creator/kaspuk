@@ -103,7 +103,7 @@ suratSubmitBtn.addEventListener("click", () => {
     });
     return;
   }
-  if (currentRole !== "sekretaris" && !isFullAdmin()) {
+  if (!canCreateLetter()) {
     showToast("Hanya Sekretaris/Ketua/Super Admin yang bisa membuat surat");
     return;
   }
@@ -196,7 +196,7 @@ function cancelEditLetter() {
   clearLetterForm();
   suratEditBanner.style.display = "none";
   suratSubmitBtn.textContent = isFullAdmin() ? "Simpan Surat" : "Kirim untuk ACC Ketua";
-  if (currentRole !== "sekretaris" && !isFullAdmin()) suratFormCard.style.display = "none";
+  if (!canCreateLetter()) suratFormCard.style.display = "none";
 }
 
 suratEditCancelBtn.addEventListener("click", cancelEditLetter);

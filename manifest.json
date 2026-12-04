@@ -1,6 +1,6 @@
 {
-  "name": "RekapKas - PUK FSP RTMM SPSI PT. Torabika Eka Semesta",
-  "short_name": "RekapKas",
+  "name": "Sekre PUK - PUK FSP RTMM SPSI PT. Torabika Eka Semesta",
+  "short_name": "Sekre PUK",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

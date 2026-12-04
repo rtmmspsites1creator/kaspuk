@@ -6,8 +6,22 @@ const USERNAME_MAP = {
   ketua: "ketua@gmail.com",
   sekretaris: "sekretaris@gmail.com",
   bendahara: "bendahara@gmail.com",
-  superadmin: "superadmin@gmail.com"
+  superadmin: "superadmin@gmail.com",
+  sekretaris2: "sekretaris2@gmail.com",
+  sekretaris3: "sekretaris3@gmail.com",
+  sekretaris4: "sekretaris4@gmail.com"
 };
+
+function applyRoleTabs() {
+  const restricted = isFinanceRestricted();
+  tabKeuangan.style.display = restricted ? "none" : "";
+  if (restricted) {
+    bottomBarKeuangan.style.display = "none";
+    switchTab("surat");
+  } else {
+    switchTab("keuangan");
+  }
+}
 
 function doLogin() {
   const rawInput = loginEmail.value.trim();
@@ -51,7 +65,7 @@ auth.onAuthStateChanged(user => {
     currentUid = user.uid;
     currentRole = ROLE_MAP[user.uid] || null;
     if (!currentRole) {
-      loginError.textContent = "Akun ini belum terdaftar sebagai Ketua/Sekretaris/Bendahara/Super Admin.";
+      loginError.textContent = "Akun ini belum terdaftar sebagai pengurus aplikasi.";
       auth.signOut();
       return;
     }
@@ -70,13 +84,21 @@ auth.onAuthStateChanged(user => {
     appRoot.style.display = "block";
     loginEmail.value = "";
     loginPassword.value = "";
-    if (txListenerRef) txListenerRef.off();
-    txListenerRef = fdb.ref("transactions");
-    txListenerRef.on("value", snapshot => {
-      db = snapshot.val() || {};
-      renderAll();
-    });
-    suratFormCard.style.display = currentRole === "sekretaris" || isFullAdmin() ? "block" : "none";
+    applyRoleTabs();
+    if (txListenerRef) {
+      txListenerRef.off();
+      txListenerRef = null;
+    }
+    if (!isFinanceRestricted()) {
+      txListenerRef = fdb.ref("transactions");
+      txListenerRef.on("value", snapshot => {
+        db = snapshot.val() || {};
+        renderAll();
+      });
+    } else {
+      db = {};
+    }
+    suratFormCard.style.display = canCreateLetter() ? "block" : "none";
     suratSubmitBtn.textContent = isFullAdmin() ? "Simpan Surat" : "Kirim untuk ACC Ketua";
     if (lettersListenerRef) lettersListenerRef.off();
     lettersListenerRef = fdb.ref("letters");
@@ -84,7 +106,10 @@ auth.onAuthStateChanged(user => {
       letters = snapshot.val() || {};
       renderSurat();
     });
-    if (notulenListenerRef) notulenListenerRef.off();
+    if (notulenListenerRef) {
+      notulenListenerRef.off();
+      notulenListenerRef = null;
+    }
     notulenListenerRef = fdb.ref("notulen");
     notulenListenerRef.on("value", snapshot => {
       notulen = snapshot.val() || {};
@@ -109,7 +134,10 @@ auth.onAuthStateChanged(user => {
         ketua: custom.ketua || DEFAULT_ROLE_NAMES.ketua,
         sekretaris: custom.sekretaris || DEFAULT_ROLE_NAMES.sekretaris,
         bendahara: custom.bendahara || DEFAULT_ROLE_NAMES.bendahara,
-        superadmin: custom.superadmin || DEFAULT_ROLE_NAMES.superadmin
+        superadmin: custom.superadmin || DEFAULT_ROLE_NAMES.superadmin,
+        sekretaris2: custom.sekretaris2 || DEFAULT_ROLE_NAMES.sekretaris2,
+        sekretaris3: custom.sekretaris3 || DEFAULT_ROLE_NAMES.sekretaris3,
+        sekretaris4: custom.sekretaris4 || DEFAULT_ROLE_NAMES.sekretaris4
       };
       userAvatar.textContent = ROLE_NAMES[currentRole].charAt(0).toUpperCase();
       userName.textContent = ROLE_NAMES[currentRole];
@@ -145,6 +173,7 @@ auth.onAuthStateChanged(user => {
     notulen = {};
     activityLog = {};
     ROLE_NAMES = Object.assign({}, DEFAULT_ROLE_NAMES);
+    tabKeuangan.style.display = "";
     loginScreen.style.display = "flex";
     appRoot.style.display = "none";
   }

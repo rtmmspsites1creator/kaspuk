@@ -20,8 +20,13 @@ const ROLE_MAP = {
   "6L5UHLxxn2VnnUur3DDtthoePkN2": "ketua",
   bpZpoX6BJ1OQ7LUW01E5x2zgNL02: "sekretaris",
   RTmaqSfX2we4kq6xOog1qIZusO52: "bendahara",
-  Nml7CdkAjwSxs3RV170ink1gJvc2: "superadmin"
+  Nml7CdkAjwSxs3RV170ink1gJvc2: "superadmin",
+  "UID_SEKRETARIS_2_DARI_FIREBASE": "sekretaris2",
+  "UID_SEKRETARIS_3_DARI_FIREBASE": "sekretaris3",
+  "UID_SEKRETARIS_4_DARI_FIREBASE": "sekretaris4"
 };
+
+const NO_FINANCE_ROLES = [ "sekretaris2", "sekretaris3", "sekretaris4" ];
 
 const MONTHS_ID = [ "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember" ];
 
@@ -29,7 +34,10 @@ const DEFAULT_ROLE_NAMES = {
   ketua: "Ajat Sudrajat, S.H.",
   sekretaris: "Suhardi",
   bendahara: "Munawarudin",
-  superadmin: "Riski Hariyanto"
+  superadmin: "Riski Hariyanto",
+  sekretaris2: "Sekretaris 2",
+  sekretaris3: "Sekretaris 3",
+  sekretaris4: "Sekretaris 4"
 };
 
 let ROLE_NAMES = Object.assign({}, DEFAULT_ROLE_NAMES);
@@ -38,17 +46,24 @@ const ROLE_LABELS = {
   ketua: "Ketua",
   sekretaris: "Sekretaris",
   bendahara: "Bendahara",
-  superadmin: "Super Admin"
+  superadmin: "Super Admin",
+  sekretaris2: "Sekretaris 2",
+  sekretaris3: "Sekretaris 3",
+  sekretaris4: "Sekretaris 4"
 };
 
-// Super Admin punya hak akses penuh setara Ketua (approve, hapus, lihat Pengaturan, dll).
-// Semua pengecekan izin "khusus Ketua" di seluruh aplikasi memakai helper ini.
 function isFullAdmin() {
   return currentRole === "ketua" || currentRole === "superadmin";
 }
 
-// Ubah nomor surat/notulen resmi (yang mengandung "/") jadi nama file yang aman,
-// supaya nama file PDF persis mencerminkan nomor dokumennya untuk dokumentasi.
+function isFinanceRestricted() {
+  return NO_FINANCE_ROLES.indexOf(currentRole) !== -1;
+}
+
+function canCreateLetter() {
+  return currentRole === "sekretaris" || isFinanceRestricted() || isFullAdmin();
+}
+
 function sanitizeFilename(str) {
   return String(str || "")
     .replace(/\//g, "-")
@@ -56,10 +71,6 @@ function sanitizeFilename(str) {
     .trim();
 }
 
-// Log Aktivitas: jejak audit siapa melakukan apa, dilihat Ketua/Super Admin di tab
-// Pengaturan untuk menelusuri ketidaksesuaian (mis. transaksi tercatat di bulan yang salah).
-// Sengaja "fire-and-forget" (tidak di-await, gagal-pun diamkan) supaya log TIDAK PERNAH
-// menghambat/menggagalkan aksi utama pengguna.
 function logActivity(module, action, description) {
   if (!currentUid) return;
   fdb.ref("activityLog").push({
