@@ -230,6 +230,11 @@
         <button id="notulenEditCancelBtn" type="button">Batal</button>
       </div>
 
+      <div class="letter-type-tabs" id="notJenisTabs">
+        <button type="button" class="letter-type-btn active" data-jenis="bipartit">Bipartit (Bernomor)</button>
+        <button type="button" class="letter-type-btn" data-jenis="umum">Catatan Luar / Umum</button>
+      </div>
+
       <div class="field">
         <label for="notJudul">Judul / Perihal Rapat</label>
         <input type="text" id="notJudul" placeholder="Contoh: Rapat Koordinasi Bulanan">
@@ -279,6 +284,11 @@
     <div class="list-header">
       <h2>Daftar Notulen</h2>
       <span id="notulenCount">0 notulen</span>
+    </div>
+    <div class="letter-type-tabs" id="notFilterTabs">
+      <button type="button" class="letter-type-btn active" data-filter="semua">Semua</button>
+      <button type="button" class="letter-type-btn" data-filter="bipartit">Bipartit</button>
+      <button type="button" class="letter-type-btn" data-filter="umum">Catatan Luar</button>
     </div>
     <div id="notulenList"></div>
 
